@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <!-- The page may reach its own address only (v18, 2026-11-15: the Kairos door
      to GitHub, Charter v1.6, is closed). Any other host is refused. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f6f7f5">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -86,6 +86,7 @@
   .backlog .row{padding:11px 2px;}
   .backlog .row + .row{border-top:1px solid #e6e9e4;}
   .backlog .task{font-size:15px;}
+  .bring{border:1px solid var(--graphite);background:none;color:var(--ink);font:inherit;font-size:14px;padding:8px 12px;border-radius:8px;}
   .note{font-size:13px;color:var(--graphite);margin:10px 2px 0;}
   .age{flex:none;font-size:12px;color:var(--graphite);font-variant-numeric:tabular-nums;padding-top:4px;white-space:nowrap;}
   .copy{flex:none;font:inherit;font-size:12px;color:var(--graphite);background:#fff;border:1.5px solid var(--edge);border-radius:6px;padding:3px 8px;cursor:pointer;}
@@ -158,6 +159,7 @@
       <button class="add" id="add" type="button">Add</button>
     </div>
     <div id="field-prog-slot"></div>
+    <button class="bring" id="bring" type="button" hidden>Bring my tasks</button>
     <p class="note" id="status"></p>
   </section>
 
@@ -185,10 +187,22 @@
     <div id="programs"></div>
   </details>
 </div>
+<div class="wrap">
+  <details class="programs" id="laptop-box">
+    <summary>The laptop</summary>
+    <p class="note">Tasks I signed off on my laptop come in when I tap “Bring my tasks”. The address and the key are the two lines the laptop showed me; they stay on this phone.</p>
+    <div class="capture"><input id="laptop-address" placeholder="Address" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"></div>
+    <div class="capture"><input id="laptop-key" placeholder="Key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <button class="add" id="laptop-save" type="button">Save</button></div>
+    <p class="note" id="laptop-note"></p>
+    <button class="bring" id="laptop-forget" type="button" hidden>Forget the laptop</button>
+  </details>
+</div>
 <!-- Keep in step with CACHE in sw.js — the visible proof of which build is running. -->
-<span class="ver">whiteboard-v18</span>
+<span class="ver">whiteboard-v19</span>
 
 <script>
+// Whiteboard v19 (N., 2026-12-03): v18, and the laptop's door (below).
 // Whiteboard v18 (N., 2026-11-15): Ready and a hidden Icebox, nothing more.
 // Six weeks showed the board works as a passive menu, opened briefly on the
 // phone: it remembers tasks and lets me pick. Now, its cap, the time chips,
@@ -415,6 +429,95 @@ function complete(id){
   }, 480);
 }
 
+// --- v19: the laptop's door (N., 2026-12-03) --------------------------------
+// The tasks I signed off on my laptop's review page come in on my tap, over
+// my tailnet, with a key I typed in once. The address and the key are kept
+// on this phone beside the board, never in it and never in this repo. The
+// page calls nowhere else, and never by itself.
+const LAPTOP = 'whiteboard:laptop';             // {address, key, have: keys of tasks already brought in}
+const ADDRESS = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net\/whiteboard$/;
+const BRING_MOST = 100, TEXT_MOST = 300, HAVE_MOST = 400;
+
+function laptop(){
+  try {
+    const l = JSON.parse(localStorage.getItem(LAPTOP));
+    if (l && ADDRESS.test(l.address) && typeof l.key === 'string' && l.key) return { address: l.address, key: l.key, have: Array.isArray(l.have) ? l.have : [] };
+  } catch (e) {}
+  return null;
+}
+
+function showLaptop(note){
+  const l = laptop();
+  $('bring').hidden = !l;
+  $('laptop-forget').hidden = !l;
+  $('laptop-note').textContent = note || (l ? 'A laptop is saved.' : '');
+}
+
+function saveLaptop(){
+  let address = $('laptop-address').value.trim().toLowerCase().replace(/\/+$/, '');
+  if (address && !address.includes('://')) address = 'https://' + address;
+  const key = $('laptop-key').value.trim();
+  if (!ADDRESS.test(address) || !key) return showLaptop('Not saved: the address ends in .ts.net/whiteboard, and the key is the line under it.');
+  try { localStorage.setItem(LAPTOP, JSON.stringify({ address, key, have: [] })); } catch (e) { return showLaptop('Not saved: this browser is blocking storage.'); }
+  $('laptop-address').value = ''; $('laptop-key').value = '';
+  showLaptop('Saved.');
+}
+
+function forgetLaptop(){
+  try { localStorage.removeItem(LAPTOP); } catch (e) {}
+  showLaptop('Forgotten: the address and the key are off this phone.');
+}
+
+// The one door: every call the page makes off its own address goes through
+// here, to the saved tailnet address only, and only from bring().
+function askLaptop(l, path, body){
+  return fetch(l.address + path, {
+    method: body == null ? 'GET' : 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    headers: Object.assign({ Authorization: 'Bearer ' + l.key }, body == null ? {} : { 'Content-Type': 'application/x-www-form-urlencoded' }),
+    body: body == null ? undefined : body,
+  });
+}
+
+let bringing = false;
+async function bring(){
+  const l = laptop();
+  if (!l || bringing) return;
+  bringing = true;
+  const say = text => { $('status').textContent = text; };
+  try {
+    say('Asking the laptop…');
+    let res;
+    try { res = await askLaptop(l, '/wb-tasks'); }
+    catch (e) { return say('The laptop did not answer. Is Tailscale on, and the laptop awake?'); }
+    if (res.status === 403) return say('The laptop refused the key. Save the laptop again with the newest key.');
+    if (!res.ok) return say(`The laptop did not answer as expected (${res.status}).`);
+    let got = null;
+    try { got = await res.json(); } catch (e) {}
+    if (!got || !Array.isArray(got.tasks)) return say('The laptop answered, but the Whiteboard did not understand it.');
+    const have = new Set(l.have), keys = [], fresh = [];
+    for (const t of got.tasks.slice(0, BRING_MOST * 4)){
+      if (!t || typeof t.key !== 'string' || !/^[0-9a-z]{1,64}$/i.test(t.key) || typeof t.text !== 'string') continue;
+      const text = t.text.replace(/\s+/g, ' ').trim().slice(0, TEXT_MOST);
+      if (!text) continue;
+      if (!have.has(t.key)){
+        if (fresh.length >= BRING_MOST) continue;                // the rest waits on the laptop for the next tap
+        fresh.push({ id: newId(), text, added: Date.now(), from: 'laptop' });
+        have.add(t.key);
+      }
+      keys.push(t.key);
+    }
+    if (fresh.length){ state.ready.unshift(...fresh); render(); save(); }
+    try { localStorage.setItem(LAPTOP, JSON.stringify({ address: l.address, key: l.key, have: [...have].slice(-HAVE_MOST) })); } catch (e) {}
+    if (keys.length){                                            // told which it has, so they leave the laptop's list
+      try { await askLaptop(l, '/wb-taken', 'shown=' + encodeURIComponent(keys.join(','))); } catch (e) {}
+    }
+    say(fresh.length ? `${plural(fresh.length, 'task')} brought in.` : 'Nothing new waits on the laptop.');
+  } finally { bringing = false; }
+}
+
+$('bring').addEventListener('click', bring);
+$('laptop-save').addEventListener('click', saveLaptop);
+$('laptop-forget').addEventListener('click', forgetLaptop);
 $('add').addEventListener('click', add);
 $('field').addEventListener('keydown', e => {
   if (e.key === 'Enter'){ e.preventDefault(); add(); }
@@ -437,6 +540,7 @@ document.addEventListener('click', e => {
 });
 
 load();
+showLaptop();
 // updateViaCache:'none' keeps the HTTP cache out of sw.js checks, and every
 // return to the foreground forces one — belt and braces for WebViews that
 // skip the automatic re-check.

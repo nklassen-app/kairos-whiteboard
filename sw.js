@@ -1,4 +1,4 @@
-const CACHE = 'whiteboard-v18';  // Ready + Icebox, the GitHub door closed (N., 2026-11-15)   // bump on EVERY content change, and the .ver marker in index.html with it
+const CACHE = 'whiteboard-v19';  // the laptop's door: tasks I signed off, on my tap (N., 2026-12-03)   // bump on EVERY content change, and the .ver marker in index.html with it
 const ASSETS = ['.', 'index.html', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {
@@ -24,7 +24,7 @@ self.addEventListener('activate', e => {
 // (a 304 when nothing changed), so a deploy shows on the very next open.
 self.addEventListener('fetch', e => {
   // Another address is not this worker's business: never cached, never
-  // answered from the cache (the page may reach none since v18).
+  // answered from the cache (since v19 the page asks my laptop, on my tap).
   if (new URL(e.request.url).origin !== self.location.origin) return;
   if (e.request.mode === 'navigate') {
     e.respondWith(
