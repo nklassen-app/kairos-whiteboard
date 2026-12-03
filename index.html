@@ -461,7 +461,8 @@ function saveLaptop(){
   if (address && !address.includes('://')) address = 'https://' + address;
   const key = $('laptop-key').value.trim();
   if (!ADDRESS.test(address) || !key) return showLaptop('Not saved: the address ends in .ts.net/whiteboard, and the key is the line under it.');
-  try { localStorage.setItem(LAPTOP, JSON.stringify({ address, key, have: [] })); } catch (e) { return showLaptop('Not saved: this browser is blocking storage.'); }
+  const was = laptop();                                          // a new key for the same laptop: what was brought in stays known
+  try { localStorage.setItem(LAPTOP, JSON.stringify({ address, key, have: was && was.address === address ? was.have : [] })); } catch (e) { return showLaptop('Not saved: this browser is blocking storage.'); }
   $('laptop-address').value = ''; $('laptop-key').value = '';
   showLaptop('Saved.');
 }

@@ -344,6 +344,14 @@ test('with a laptop saved, still no call at load, on a return to the app or on a
   assert.deepEqual(h.calls, []);
 });
 
+test('a new key for the same laptop keeps what was already brought in; another laptop starts fresh', () => {
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: ['k1'] } } });
+  h.$('#laptop-address').value = DOOR.address; h.$('#laptop-key').value = 'new-made-up-key'; h.click('#laptop-save');
+  assert.deepEqual(JSON.parse(h.item(LAPTOP)), { address: DOOR.address, key: 'new-made-up-key', have: ['k1'] });
+  h.$('#laptop-address').value = 'https://other.example-tailnet.ts.net/whiteboard'; h.$('#laptop-key').value = 'k'; h.click('#laptop-save');
+  assert.deepEqual(JSON.parse(h.item(LAPTOP)).have, []);
+});
+
 test('Forget the laptop removes the address and the key from the phone', () => {
   const h = boot({ store: { [LAPTOP]: { ...DOOR, have: ['k1'] } } });
   h.click('#laptop-forget');
