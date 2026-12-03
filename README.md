@@ -7,7 +7,9 @@ name one of my programs, but it never becomes a quest.
 Local-first single page, no build step, no dependencies, no account. It makes
 one kind of network call, and only on my tap (v19, below): to my own laptop,
 over my own tailnet. The Content-Security-Policy allows the page's own address
-and a tailnet name, nothing else.
+and names ending in `.ts.net`, nothing else. That rule is wider than my own
+tailnet (every Tailscale name ends so); the address I typed in is what holds
+the call to my laptop.
 
 **What the board holds stays on the phone.** Since v19 it may hold tasks that
 came from my mail, so the board is never pasted, exported or screenshotted
