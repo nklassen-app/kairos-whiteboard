@@ -1,16 +1,24 @@
 # Whiteboard
 
 A passive menu of my tasks, opened briefly on the phone: it remembers them
-and lets me pick (v18, N. 2026-11-15, after six weeks of use). Mundane
-life-enablement tasks only; a task may name one of my programs, but it never
-becomes a quest.
+and lets me pick (v18, N. 2026-11-15, after six weeks of use). A task may
+name one of my programs, but it never becomes a quest.
 
-Local-first single page, no build step, no dependencies, no account, no
-network call: the Content-Security-Policy allows the page's own address only.
+Local-first single page, no build step, no dependencies, no account. It makes
+one kind of network call, and only on my tap (v19, below): to my own laptop,
+over my own tailnet. The Content-Security-Policy allows the page's own address
+and names ending in `.ts.net`, nothing else. That rule is wider than my own
+tailnet (every Tailscale name ends so); the address I typed in is what holds
+the call to my laptop.
+
+**What the board holds stays on the phone.** Since v19 it may hold tasks that
+came from my mail, so the board is never pasted, exported or screenshotted
+anywhere, and nothing of it, no task, no address and no key, is ever in this
+repo. The tests use made-up tasks and a made-up address.
 Hosted on GitHub Pages and wrapped in a Capacitor shell for the phone, the
 same way as The Floor (`kairos-floor`).
 
-## The rules (v18)
+## The rules (v18, unchanged in v19)
 
 1. **Add a task:** text, a program if I pick one, Add. It goes on top of
    **Ready**. A list pasted into the field adds one task per line.
@@ -25,6 +33,20 @@ same way as The Floor (`kairos-floor`).
    collapsed below, as before (a program is renamed by tapping it).
 5. **Everything stays on the phone**, under `whiteboard:v1`:
    `{ready, icebox, archive, programs, offBoard, active, backlog, v}`.
+
+## The laptop's door (v19, N. 2026-12-03)
+
+On my laptop I sign off tasks one by one. **Bring my tasks** asks the laptop
+for those, puts them on top of Ready and tells the laptop which it took.
+
+- It runs only on my tap: never at load, never in the background.
+- **The laptop** (at the bottom) takes the two lines the laptop showed me, an
+  address and a key. They are kept on the phone under `whiteboard:laptop`,
+  beside the board and not in it. **Forget the laptop** removes them.
+- The address must be an `https` name ending in `.ts.net/whiteboard`; any
+  other is refused. Every call goes through one function, `askLaptop`.
+- What comes back is held to plain tasks: text only, 300 characters, 100 a
+  tap, and a task already brought in is not added twice.
 
 ## The move from v17 (once, at v18's first load)
 

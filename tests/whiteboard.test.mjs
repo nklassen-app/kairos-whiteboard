@@ -20,7 +20,7 @@ const TOKEN = 'whiteboard:kairos-token';
 const NOW = new Date('2026-11-15T10:00:00.000Z').getTime();
 const DAY = 86400000;
 
-function boot({ seed = null, store = {}, raw = {} } = {}) {
+function boot({ seed = null, store = {}, raw = {}, net = null } = {}) {
   const calls = [];
   const dom = new JSDOM(HTML, {
     url: 'http://localhost/', runScripts: 'dangerously', pretendToBeVisual: true,
@@ -35,7 +35,7 @@ function boot({ seed = null, store = {}, raw = {} } = {}) {
       for (const [k, v] of Object.entries(store)) window.localStorage.setItem(k, JSON.stringify(v));
       for (const [k, v] of Object.entries(raw)) window.localStorage.setItem(k, v);
       // No call may reach the network: every one is recorded and refused.
-      window.fetch = (url, opts = {}) => { calls.push({ url, opts }); return Promise.reject(new Error('offline')); };
+      window.fetch = (url, opts = {}) => { calls.push({ url, opts }); return net ? net(url, opts) : Promise.reject(new Error('offline')); };
     },
   });
   const w = dom.window, d = w.document;
@@ -86,10 +86,10 @@ test('a fresh board shows only the add box and Ready; Icebox, Archive and Progra
   assert.deepEqual(order, ['field', 'ready', 'icebox-box', 'archive-box', 'programs-box']);
 });
 
-test('the version label is whiteboard-v18 and matches the worker cache name', () => {
+test('the version label is whiteboard-v19 and matches the worker cache name', () => {
   const h = boot();
-  assert.equal(h.$('.ver').textContent, 'whiteboard-v18');
-  assert.equal(SW.match(/const CACHE = '([^']+)'/)[1], 'whiteboard-v18');
+  assert.equal(h.$('.ver').textContent, 'whiteboard-v19');
+  assert.equal(SW.match(/const CACHE = '([^']+)'/)[1], 'whiteboard-v19');
 });
 
 test('gone from the screen: Now, its cap, the time chips, sizes, ages, copy, Talk it through, blocked, let go, the export, Kairos', () => {
@@ -260,8 +260,101 @@ test('no call reaches the network, at load, on a return to the app, or on a tick
   assert.deepEqual(h.calls, []);
 });
 
-test('the page may reach its own address only: no api.github.com, no fetch in the page', () => {
+test('the page may reach its own address and a tailnet name, through one function: no api.github.com', () => {
   const csp = HTML.match(/Content-Security-Policy" content="([^"]+)"/)[1];
-  assert.match(csp, /connect-src 'self';/);
-  assert.doesNotMatch(HTML, /api\.github\.com|fetch\(/);
+  assert.match(csp, /connect-src 'self' https:\/\/\*\.ts\.net;/);
+  assert.doesNotMatch(HTML, /api\.github\.com/);
+  assert.equal(HTML.match(/fetch\(/g).length, 1);            // askLaptop, the one door
+});
+
+// --- v19: the laptop's door (N., 2026-12-03). All made up: the name, the key, the tasks. ---
+const LAPTOP = 'whiteboard:laptop';
+const DOOR = { address: 'https://madeup.example-tailnet.ts.net/whiteboard', key: 'abcd-efgh-jkmn-pqrs-tuvw' };
+const answer = (status, body) => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+const laptop = tasks => (url, opts) => url.endsWith('/wb-tasks') ? answer(200, { tasks, more: 0 }) : answer(200, { taken: 1 });
+
+test('with no laptop saved there is no "Bring my tasks", and nothing is asked', async () => {
+  const h = boot();
+  assert.equal(h.$('#bring').hidden, true);
+  h.$('#bring').click();
+  await h.wait(10);
+  assert.deepEqual(h.calls, []);
+});
+
+test('an address that is not a tailnet https name is refused and nothing is kept', () => {
+  const h = boot();
+  for (const bad of ['http://madeup.example-tailnet.ts.net/whiteboard', 'https://example.com/whiteboard', 'https://x.ts.net.example.com/whiteboard', 'https://a.ts.net/whiteboard?x=1', '']) {
+    h.$('#laptop-address').value = bad; h.$('#laptop-key').value = DOOR.key; h.click('#laptop-save');
+    assert.equal(h.item(LAPTOP), null, bad);
+  }
+  h.$('#laptop-address').value = ' madeup.example-tailnet.ts.net/whiteboard/ '; h.$('#laptop-key').value = ` ${DOOR.key} `; h.click('#laptop-save');
+  assert.deepEqual(JSON.parse(h.item(LAPTOP)), { ...DOOR, have: [] });
+  assert.equal(h.$('#bring').hidden, false);
+  assert.equal(h.$('#laptop-key').value, '');                // the key is not shown again
+  assert.doesNotMatch(h.item(KEY), /abcd-efgh/);             // and is no part of the board
+});
+
+test('Bring my tasks: one call to the saved address with the key, the tasks on top of Ready, then the laptop is told', async () => {
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: [] } }, net: laptop([{ key: 'k1', text: 'Sign the made-up form (due 2026-03-12)' }, { key: 'k2', text: 'Bring <b>cake</b>' }]) });
+  h.click('#bring');
+  await h.wait(20);
+  assert.deepEqual(h.stored().ready.map(t => t.text), ['Sign the made-up form (due 2026-03-12)', 'Bring <b>cake</b>']);
+  assert.equal(h.$('#ready b'), null);                       // words, never markup
+  assert.deepEqual(h.calls.map(c => [c.url, c.opts.method || 'GET']), [[DOOR.address + '/wb-tasks', 'GET'], [DOOR.address + '/wb-taken', 'POST']]);
+  for (const c of h.calls) assert.equal(c.opts.headers.Authorization, 'Bearer ' + DOOR.key);
+  assert.equal(h.calls[1].opts.body, 'shown=k1%2Ck2');
+  assert.match(h.$('#status').textContent, /2 tasks brought in/);
+});
+
+test('a task already brought in is not added twice, even if the laptop was never told', async () => {
+  let told = 0;
+  const net = (url) => url.endsWith('/wb-tasks') ? answer(200, { tasks: [{ key: 'k1', text: 'Sign the made-up form' }], more: 0 }) : (told++, Promise.reject(new Error('gone')));
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: [] } }, net });
+  h.click('#bring'); await h.wait(20);
+  h.click('#bring'); await h.wait(20);
+  assert.equal(h.stored().ready.length, 1);
+  assert.equal(told, 2);                                     // it is told again until it hears
+});
+
+test('what the laptop sends is held to plain tasks: no odd shapes, no long lines, no flood', async () => {
+  const tasks = [{ key: 'k1', text: 'x'.repeat(5000) }, { key: 7, text: 'no key' }, { key: 'k3', text: { a: 1 } }, { key: 'k4', text: '   ' },
+    ...Array.from({ length: 300 }, (_, i) => ({ key: 'm' + i, text: 'made-up task ' + i }))];
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: [] } }, net: laptop(tasks) });
+  h.click('#bring'); await h.wait(30);
+  const ready = h.stored().ready;
+  assert.equal(ready.length, 100);
+  assert.ok(ready.every(t => typeof t.text === 'string' && t.text.length <= 300 && t.text.trim()));
+});
+
+test('a refused key, a laptop that does not answer and an answer that is no list each say so and add nothing', async () => {
+  for (const [net, words] of [[() => answer(403, {}), /key/], [() => Promise.reject(new Error('offline')), /Tailscale/], [() => answer(200, { nope: 1 }), /did not understand/]]) {
+    const h = boot({ store: { [LAPTOP]: { ...DOOR, have: [] } }, net });
+    h.click('#bring'); await h.wait(20);
+    assert.equal(h.stored().ready.length, 0);
+    assert.match(h.$('#status').textContent, words);
+  }
+});
+
+test('with a laptop saved, still no call at load, on a return to the app or on a tick: only on my tap', async () => {
+  const h = boot({ seed: { v: 18, ready: [{ id: 'a', text: 'made-up', added: NOW }], icebox: [], archive: [], programs: [] }, store: { [LAPTOP]: { ...DOOR, have: [] } } });
+  h.click('[data-done="a"]');
+  await h.wait(600);
+  h.d.dispatchEvent(new h.w.Event('visibilitychange'));
+  await h.wait(10);
+  assert.deepEqual(h.calls, []);
+});
+
+test('a new key for the same laptop keeps what was already brought in; another laptop starts fresh', () => {
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: ['k1'] } } });
+  h.$('#laptop-address').value = DOOR.address; h.$('#laptop-key').value = 'new-made-up-key'; h.click('#laptop-save');
+  assert.deepEqual(JSON.parse(h.item(LAPTOP)), { address: DOOR.address, key: 'new-made-up-key', have: ['k1'] });
+  h.$('#laptop-address').value = 'https://other.example-tailnet.ts.net/whiteboard'; h.$('#laptop-key').value = 'k'; h.click('#laptop-save');
+  assert.deepEqual(JSON.parse(h.item(LAPTOP)).have, []);
+});
+
+test('Forget the laptop removes the address and the key from the phone', () => {
+  const h = boot({ store: { [LAPTOP]: { ...DOOR, have: ['k1'] } } });
+  h.click('#laptop-forget');
+  assert.equal(h.item(LAPTOP), null);
+  assert.equal(h.$('#bring').hidden, true);
 });
